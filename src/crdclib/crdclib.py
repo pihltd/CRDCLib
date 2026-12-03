@@ -10,6 +10,8 @@ import os
 from bento_meta.model import Node, Property, Term, Tag, Edge
 from bento_mdf import MDFWriter
 import pandas as pd
+import logging
+import math
 
 
 
@@ -49,13 +51,15 @@ def writeYAML(filename, jsonobj, sort=False):
 
 
 
-def getCDERecord(cde_id, cde_version=None):
+def getCDERecord(cde_id, cde_version=None, logger:logging = None):
     """Queries the caDSR API with a CDE identifier and optional version, returns the full JSON object.  If no version is given, returns whatever the latest version is.
 
     :param cde_id: CDE Public identifier
     :type cde_id: Integer
     :param cde_version: The version of the CDE to be queried.  If not supplied the latest version will be returned
     :type cde_version: String, optional
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: If status_code == 200, a JSON object that is the full CDE record
     :rtype: dictionary
     :return: If status_code != 200, a string with error code and message
@@ -79,12 +83,16 @@ def getCDERecord(cde_id, cde_version=None):
         return (f"HTTPError:\n{e}")
     if results.status_code == 200:
         results = json.loads(results.content.decode())
+        if logger is not None:
+            logger.info(f"CDE Query results: {results}")
         return results
     else:
+        if logger is not None:
+            logger.error(f"CDE Query Error Code: {results.status_code}\n{results.content}")
         return (f"Error Code: {results.status_code}\n{results.content}")
 
 
-def getCDEInfo(cdeid, version=None):
+def getCDEInfo(cdeid, version=None, logger:logging = None):
     """Instead of the full record, this just returns the CDE Name, CDE Definition, and CDE version.  If no version is supplied, the latest version is returned.  Used mostly in conjunction with MDF models.
     Updated to include CDE Type, which has "Enumerated" as a value if htere is a PV list, and CDE Data Type which is the normal data type for the field, like Character.
 
@@ -92,6 +100,8 @@ def getCDEInfo(cdeid, version=None):
     :type cde_id: Integer
     :param cde_version: The version of the CDE to be queried.  If not supplied the latest version will be returned
     :type cde_version: String, optional
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :rtype: Dictionary ('cdename':name of the CDE, 'cdedef': CDE defintion, 'cdever': CDE version, 'cdetype': CDE Type (Enumerated, etc), 'cdedatatype': CDE Data type (Char, etc.))
     """
 
@@ -103,6 +113,9 @@ def getCDEInfo(cdeid, version=None):
     else:
         url = "https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api/DataElement/"+str(cdeid)+"?version="+str(version)
     headers = {'accept':'application/json'}
+    
+    if logger is not None:
+        logger.info(f"CDE URL: {url}")
 
     try:
         retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
@@ -111,6 +124,8 @@ def getCDEInfo(cdeid, version=None):
         session.mount('https://', adapter)
         results = session.get(url=url, headers=headers, timeout=180)
     except requests.exceptions.HTTPError as e:
+        if logger is not None:
+            logger.error(f"Requests HTTPError: {e}")
         print(e)
     if results.status_code == 200:
         results = json.loads(results.content.decode())
@@ -124,27 +139,38 @@ def getCDEInfo(cdeid, version=None):
             else:
                 definition = results['DataElement']['definition']
             cdeversion = results['DataElement']['version']
-            if 'type' in results['DataElement']['ValueDomain']:
-                cdetype = results['DataElement']['ValueDomain']['type']
+            if 'ValueDomain' in results['DataElement']:
+                if 'type' in results['DataElement']['ValueDomain']:
+                    cdetype = results['DataElement']['ValueDomain']['type']
+                else:
+                    cdetype = None
             else:
                 cdetype = None
-            if 'dataType' in results['DataElement']['ValueDomain']:
-                cdedatatype = results['DataElement']['ValueDomain']['dataType']
+            if 'ValueDomain' in results['DataElement']:
+                if 'dataType' in results['DataElement']['ValueDomain']:
+                    cdedatatype = results['DataElement']['ValueDomain']['dataType']
+                else:
+                    cdedatatype = None
             else:
                 cdedatatype = None
     else:
         cdename = 'caDSR Name Error'
-    return {'cdename':cdename, 'cdedef':definition, 'cdever':cdeversion, 'cdetype': cdetype, 'cdedatatype': cdedatatype}
+    if logger is not None:
+        infodata = {'cdename':cdename, 'cdedef':definition, 'cdever':cdeversion, 'cdetype': cdetype, 'cdedatatype': cdedatatype}
+        logger.info(f"Returning CDE info: {infodata}")
+    return infodata
 
 
 
-def getCDEPVList(cdeid, version=None):
+def getCDEPVList(cdeid, version=None, logger:logging=None):
     """ This will query the caDSR API with the provided CDE ID and version and return the permissible value list if there is one.  If no version is supplied, the latest version is returned.
     
     :param cde_id: CDE Public identifier
     :type cde_id: Integer
     :param cde_version: The version of the CDE to be queried.  If not supplied the latest version will be returned
     :type cde_version: String, optional
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :rtype: List of permissible values, None if no permissible values found.   
     """
     if version is None:
@@ -160,6 +186,8 @@ def getCDEPVList(cdeid, version=None):
         session.mount('https://', adapter)
         results = session.get(url=url, headers=headers, timeout=180)
     except requests.exceptions.HTTPError as e:
+        if logger is not None:
+            logger.error(f"HTTPError: {e}")
         print(e)
     if results.status_code == 200:
         pvlist = []
@@ -167,16 +195,20 @@ def getCDEPVList(cdeid, version=None):
         if results['DataElement']['ValueDomain']['type'] == 'Enumerated':
             for pventry in results['DataElement']['ValueDomain']['PermissibleValues']:
                 pvlist.append(pventry['value'])
+            if logger is not None:
+                logger.info(f"PVlist: {pvlist}")
             return pvlist
         else:
             return None
     else:
+        if logger is not None:
+            logger.error(f"Error Status Code: {results.status_code}")
         return [f"Error Status Code: {results.status_code}"]
 
 
 
 
-def runBentoAPIQuery(url, query, variables=None):
+def runBentoAPIQuery(url, query, variables=None, logger:logging=None):
     """Runs a GrpahQL Query against the Bento instance specified in the URL
     
     :param url: URL of the Bento instance API.  Using "gc", "ctdc", or "icdc" will use the correct URL for those DCs automatically
@@ -185,6 +217,8 @@ def runBentoAPIQuery(url, query, variables=None):
     :type query: String
     :param variables: a JSON object containing any variables for the provided query
     :type variables: dictionary, optional
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: If status_code == 200, a JSON object that is the full query response
     :rtype: dictionary
     :return: If status_code != 200, a string with error code and message
@@ -201,6 +235,8 @@ def runBentoAPIQuery(url, query, variables=None):
     
     if url in urllist.keys():
         url = urllist[url]
+    if logger is not None:
+        logger.info(f"Query URL: {url}")
         
     headers = {'accept': 'application/json'}
     try:
@@ -213,17 +249,23 @@ def runBentoAPIQuery(url, query, variables=None):
         else:
             results = session.post(url=url, headers=headers, json={'query': query, 'variables': variables}, timeout=180)
     except requests.exceptions.HTTPError as e:
+        if logger is not None:
+            logger.error(f"HTTPError: {e}")
         return (f"HTTPError:\n{e}")
         
     if results.status_code == 200:
         results = json.loads(results.content.decode())
+        if logger is not None:
+            logger.info(f"Query results: {results}")
         return results
     else:
+        if logger is not None:
+            logger.error(f"Error Code: {results.status_code}\n{results.content}")
         return (f"Error Code: {results.status_code}\n{results.content}")
 
 
 
-def dhApiQuery(url, apitoken, query, variables=None):
+def dhApiQuery(url, apitoken, query, variables=None, logger:logging=None):
     """Runs queries against the Data Hub Submission Portal API
 
     :param url: URL of the Submission Portal API
@@ -234,6 +276,8 @@ def dhApiQuery(url, apitoken, query, variables=None):
     :type query: String
     :param variables: a JSON object containing any variables for the provided query
     :type variables: dictionary, optional
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: If status_code == 200, a JSON object that is the full query response
     :rtype: dictionary
     :return: If status_code != 200, a string with error code and message
@@ -254,18 +298,24 @@ def dhApiQuery(url, apitoken, query, variables=None):
         if result.status_code == 200:
             return result.json()
         else:
+            if logger is not None:
+                logger.error(f"Status Code: {result.status_code}\n{result.content}")
             return (f"Status Code: {result.status_code}\n{result.content}")
     except requests.exceptions.HTTPError as e:
+        if logger is not None:
+            logger.error(f"HTTPError: {e}")
         return (f"HTTPError: {e}")
 
 
 
 
-def dhAPICreds(tier):
+def dhAPICreds(tier, logger:logging=None):
     """A simple way to retrieve the Data Hub submission URLs and API tokens
 
     :param tier: A string for the tier to return.  Must be one of prod, stage, qa, qa2, dev, dev2
     :type tier: String
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return url: The URL for the requested tier
     :rtype: URL
     :return token: The API access token for the tier.
@@ -294,12 +344,14 @@ def dhAPICreds(tier):
     if tier in urls.keys():
         return {'url': urls[tier], 'token': os.getenv(apikeys[tier])}
     else:
+        if logger is not None:
+            logger.error(f"Tier {tier} is not valid")
         return {'url': None, 'token': None}
 
 
 
 
-def getSTSCCPVs(id = None, version = None, model = False):
+def getSTSCCPVs(id = None, version = None, model = False, logger:logging=None):
     """Uses the STS server to get permissible values and concept codes stored in MDB.  Easier than parsing the caDSR stuff. NOTE:  STS is only available on the NIH network
     
     :param id:  The CDE ID or the name/handle of the model.  Examples 'CDS', 'CTDC', 'ICDC'
@@ -308,6 +360,8 @@ def getSTSCCPVs(id = None, version = None, model = False):
     :type modelversion: String
     :param model: Set to True to query for all PVs in a model.  False (default) for all PVs in a CDE
     :type model: Boolean
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :rtype: Dictionary of {concept code:permissible value}
     """
 
@@ -323,6 +377,8 @@ def getSTSCCPVs(id = None, version = None, model = False):
         query = f"cde-pvs/{id}/{version}/pvs"
         
     url = base_url+query
+    if logger is not None:
+        logger.info(f"STSURL: {url}")
     headers = {'accept': 'application/json'}
     final = {}
     try:
@@ -348,27 +404,35 @@ def getSTSCCPVs(id = None, version = None, model = False):
                 final = None
             return final
         else:
+            if logger is not None:
+                logger.error(f"Error: {result.status_code}\n{result.content}")
             return (f"Error: {result.status_code}\n{result.content}")
     except requests.exceptions.HTTPError as e:
-        return ("HTTP Error: {e}")
+        if logger is not None:
+            logger.error(f"HTTP Error: {e}")
+        return (f"HTTP Error: {e}")
 
 
 
 
 
-def getSTSPVList(cdeid, cdeversion):
+def getSTSPVList(cdeid, cdeversion, logger:logging=None):
     """Uses STS to get a list of permissible values for a CDE ID and version.  NOTE:  STS is only available on the NIH network
 
-    :param id:  The CDE public ID
+    :param cdeid:  The CDE public ID
     :type id: String
-    :param version: The version number of the CDE
+    :param cdeversion: The version number of the CDE
     :type modelversion: String
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :rtype: List of [permissible value]
     """
 
     base_url = "https://sts.cancer.gov/v2/terms/"
     headers = {'accept': 'application/json'}
     url =  base_url+f"cde-pvs/{cdeid}/{cdeversion}/pvs"
+    if logger is not None:
+        logger.info(f"(STSURL: {url}")
 
     try:
         retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
@@ -391,14 +455,20 @@ def getSTSPVList(cdeid, cdeversion):
                 if len(cdejson['permissibleValues']) > 0:
                     for pv in cdejson['permissibleValues']:
                         pvlist.append(pv['value'])
+        else:
+            if logger is not None:
+                logger.error(f"Error: {result.status_code}\n{result.content}")
+            return (f"Error: {result.status_code}\n{result.content}")
 
         return pvlist
     except requests.exceptions.HTTPError as e:
-        return ("HTTP Error: {e}")
+        if logger is not None:
+            logger.error(f"HTTP Error: {e}")
+        return (f"HTTP Error: {e}")
 
 
 
-def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, includeSynonyms = False):
+def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, includeSynonyms = False,  logger:logging=None):
     """Uses STS to get a list of PVs based on the model and property names.  Will includ nullCDE values if the model indicates they are used
     
     :param modelhandle: The name of the model, like GC, CTDC, ICDC, etc.
@@ -408,6 +478,8 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
     :param modelversion: Optional, the version of the model to query
     :type modelversion: String X.Y.Z
     :param includeSynonyms: Optional, set to True to return a list of dictionary [{PV:[list of synonyms]}]
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :rtype: List of permissible values or list of dictionary containinf PVs and synonyms
     """
     
@@ -416,7 +488,8 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
     else:
         url = f"https://sts.cancer.gov/v2/terms/model-pvs/{modelhandle}/{propertyhandle}?skip=0&limit=0"
     headers =  {'accept': 'application/json'}
-    
+    if logger is not None:
+        logger.info(f"STSURL: {url}")
     try:
         retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
         adapter = HTTPAdapter(max_retries=retry)
@@ -435,9 +508,13 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
 
             return pvlist
         else:
+            if logger is not None:
+                logger.error(f"Error: {result.status_code}\n{result.content}")
             return(result.json())
     except requests.exceptions.HTTPError as e:
-        return ("HTTP Error: {e}")
+        if logger is not None:
+            logger.error(f"HTTPError: {e}")
+        return (f"HTTP Error: {e}")
 
 
 
@@ -463,25 +540,29 @@ def cleanString(inputstring, leavewhitespace=False):
 
 
 
-def mdfAddNodes(mdfmodel, nodelist):
+def mdfAddNodes(mdfmodel, nodelist, logger:logging=None):
     """Adds node objects to an MDF model object
 
     :param mdfmodel: An MDF model object to which nodes will be added
     :type mdfmodel: MDF model object
     :param nodelist: A list of node names to be added to the MDF model
     :type nodelist: List of String
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with additional nodes added
     :rtype: MDF Model object
     """
 
     for nodename in nodelist:
+        if logger is not None:
+            logger.info(f"Adding node {nodename}")
         mdfmodel.add_node(Node({'handle': nodename}))
     return mdfmodel
 
 
 
 
-def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False):
+def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False, logger:logging=None):
     """Adss property objects to an MDF model object.  If requested, missing nodes will be added
 
     :param mdfmodel: An MDF model object to which nodes will be added
@@ -492,6 +573,8 @@ def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False):
     :type property_description: Dictionary
     :param add_node: If set to true, any nodes found in node_prop_dict that are not already in the model will be added.
     :type add_node:  Boolean, default is False
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with additional properties added
     :rtype: MDF Model object
     """
@@ -508,6 +591,8 @@ def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False):
                                 'desc': prop_info['desc']}
             if 'iskey' in prop_info:
                 propdict['is_key'] = prop_info['iskey']
+            if logger is not None:
+                logger.info(f"Node: {node}\tPropinfo: {propdict}")
             propobj = Property(propdict)
             nodeobj = mdfmodel.nodes[node]
             mdfmodel.add_prop(nodeobj, propobj)
@@ -515,12 +600,14 @@ def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False):
 
 
 
-def mdfBuildProperty(node, prop_info):
+def mdfBuildProperty(node, prop_info, logger:logging=None):
     '''Builds and returns an MDF Property Object
         :param node_prop_dict: A dictionary with an individual node name as key and a list of dictionaries containing property information {nodename:[{propery_description}]}
         :type node_prop_dict: Dictionary
         :param property_info: A dicionary {prop:property_name, isreq: Yes or No indictating if property is required, iskey: Yes or No indicating if property is key for the node,  'val': The property data type or 'value_set' if Enums are to be added, 'desc': Property description}
         :type property_info: Dictionary
+        :param logger: An instantiated Python logging instance.  Defaults to None.
+        :type logger: Python logging
         :return: An MDF Property Object
         :rtype: MDF Property object
     '''
@@ -531,13 +618,14 @@ def mdfBuildProperty(node, prop_info):
                 'desc': prop_info['desc']}
     if 'iskey' in prop_info:
         propdict['is_key'] = prop_info['iskey']
+    if logger is not None:
+        logger.info(f"Propertyinfo: {propdict}")
     propobj = Property(propdict)
     return propobj
 
 
 
-
-def mdfAddEDP(mdfmodel, nodename, propname, edppdict):
+def mdfAddEDP(mdfmodel, nodename, propname, edppdict, logger:logging=None):
     """NEW!  Adds an Enum section to request an EDP association.  This should be the same as mdfAnnotateTerms but instead adds the info to an Enum section.
     
     :param mdfmodel: An MDF model object to which nodes will be added
@@ -548,6 +636,8 @@ def mdfAddEDP(mdfmodel, nodename, propname, edppdict):
     :type propename: String
     :param edpdict:  A dictionary containing the information for the EDP. {'handle': property name, 'value':EDP name, 'origin_version': EDP version, 'origin_name': Source of the EDP, 'origin_id':EDP idenfier, 'origin_definition': EDP Definition}
     :type edpdict: Dictionary
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with ENUMS added.  Returns original model if node or property doesn't exist.
     :rtype: MDF Model object
     """
@@ -558,12 +648,14 @@ def mdfAddEDP(mdfmodel, nodename, propname, edppdict):
         if propobj.value_domain != 'value_set':
             propobj.value_domain = 'value_set'
         mdfmodel.add_edp_term(propobj, termobj)
+        if logger is not None:
+            logger.info(f"Node: {nodename} Prop: {propname} EDP: {edppdict}")
     return mdfmodel
 
 
 
         
-def mdfAddEnums(mdfmodel, nodename, propname, enumlist):
+def mdfAddEnums(mdfmodel, nodename, propname, enumlist, logger:logging=None):
     """Adds an ENUM section to an existing property.
 
     :param mdfmodel: An MDF model object to which nodes will be added
@@ -574,6 +666,8 @@ def mdfAddEnums(mdfmodel, nodename, propname, enumlist):
     :type propename: String
     :param enumlist: The list of enumerated values to be added to the ENUM section
     :type enumlist: List of string
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with ENUMS added.  Returns original model if node or property doesn't exist.
     :rtype: MDF Model object
     """
@@ -584,13 +678,15 @@ def mdfAddEnums(mdfmodel, nodename, propname, enumlist):
             propobj = mdfmodel.props[nodename, propname]
             if propobj.value_domain != 'value_set':
                 propobj.value_domain = 'value_set'
+            if logger is not None:
+                logger.info(f"Enum list: {enumlist}")
             mdfmodel.add_terms(propobj, *enumlist)
     return mdfmodel
 
 
 
 
-def mdfAnnotateTerms(mdfmodel, nodename, propname, termdict):
+def mdfAnnotateTerms(mdfmodel, nodename, propname, termdict, logger:logging=None):
     """Adds a CDE Term section to an existing property. Note that this is slightly different from mdfAddTerms which creates a separat Term secion and doesn't annotate the property.  In essence, this only matters when the MDF is saved to a YAML file.  With Annotation the Terms are visible with the Properties, with mdfAddTerms, they're not
 
     :param mdfmodel: An MDF model object to which terms will be added
@@ -599,6 +695,8 @@ def mdfAnnotateTerms(mdfmodel, nodename, propname, termdict):
     :type propename: String
     :param termdict: A dictionary containing the information for the CDE. {'handle': property name, 'value':cde name, 'origin_version': cde version, 'origin_name': Source of the CDE, 'origin_id':cde idenfier, 'origin_definition': CDE Definition}
     :type termdict: Dictionary
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with Term added.  Returns original model if the property doesn't exist.
     :rtype: MDF Model object
     """
@@ -606,13 +704,15 @@ def mdfAnnotateTerms(mdfmodel, nodename, propname, termdict):
     if (nodename, propname) in list(mdfmodel.props):
         termobj = Term(termdict)
         propobj = mdfmodel.props[(nodename, propname)]
+        if logger is not None:
+            logger.info(f"Annotating Node: {nodename}  Prop: {propname}  Terms: {termdict}")
         mdfmodel.annotate(propobj, termobj)
     return mdfmodel
 
 
 
 
-def mdfAddTerms(mdfmodel, nodename, propname, termdict):
+def mdfAddTerms(mdfmodel, nodename, propname, termdict, logger:logging=None):
     """Adds a CDE Term section to an existing property. Note that this is slightly different from mdfAnnotateTerms which annotates the property.  In essence, this only matters when the MDF is saved to a YAML file.  With Annotation the Terms are visible with the Properties, with mdfAddTerms, they're not
 
     :param mdfmodel: An MDF model object to which terms will be added
@@ -621,6 +721,8 @@ def mdfAddTerms(mdfmodel, nodename, propname, termdict):
     :type propename: String
     :param termdict: A dictionary containing the information for the CDE. {'handle': property name, 'value':cde name, 'origin_version': cde version, 'origin_name': Source of the CDE, 'origin_id':cde idenfier, 'origin_definition': CDE Definition}
     :type termdict: Dictionary
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with Term added.  Returns original model if the property doesn't exist.
     :rtype: MDF Model object
     """
@@ -630,18 +732,22 @@ def mdfAddTerms(mdfmodel, nodename, propname, termdict):
         propobj = mdfmodel.props[(nodename, propname)]
         if propobj.value_domain != 'value_set':
             propobj.value_domain = 'value_set'
+        if logger is not None:
+            logger.info(f"Adding Node: {nodename}  Prop: {propname}  Terms: {termdict}")
         mdfmodel.add_terms(propobj, termobj)
     return mdfmodel
 
 
 
-def mdfAddEdges(mdfmodel, edgelist):
+def mdfAddEdges(mdfmodel, edgelist, logger:logging=None):
     """Adds edges between existing nodes.  Returns the MDF model object
     
     :param mdfmodel: An MDF model object to which terms will be added
     :type mdfmodel: MDF model object
     :param edgelist: A list of dictionary [{'handle': A name forthe edge, 'multiplicity': one-to-one, many-to-one, ect, 'src': the name of the source node, 'dst': the name of the destination node, 'desc': a description of the edge}]
     :type edgelist: List
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with Edges added.  Returns original model if the nodes doesn't exist.
     :rtype: MDF Model object
     """
@@ -651,6 +757,8 @@ def mdfAddEdges(mdfmodel, edgelist):
             if edge['dst'] in list(mdfmodel.nodes):
                 srcnode = mdfmodel.nodes[edge['src']]
                 dstnode = mdfmodel.nodes[edge['dst']]
+                if logger is not None:
+                    logger.info(f"Adding Edge: {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}")
                 edgeobj = Edge({'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']})
                 mdfmodel.add_edge(edgeobj)
     return mdfmodel
@@ -658,7 +766,7 @@ def mdfAddEdges(mdfmodel, edgelist):
 
 
 
-def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict):
+def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict, logger:logging=None):
     """Adds a tag to a node, property, or edge.
 
     :param mdfmodel: An MDF model object to which tags will be added
@@ -669,6 +777,8 @@ def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict):
     :type objectkey: String or tuple
     :param tagdict: A dictionary wtih the format {'key': key string, 'value': the value for the key}
     :type tagdict: Dictionary
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: MDF Model with tags added.  Returns original model if the nodes doesn't exist.
     :rtype: MDF Model object
     """
@@ -685,6 +795,8 @@ def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict):
             tagtarget = mdfmodel.edges[objectkey]
     tagobj = Tag(tagdict)
     tagtarget.tags[tagobj.key] = tagobj
+    if logger is not None:
+        logger.info(f"Tag Target: {tagtarget} Tag Info: {tagdict}")
     return mdfmodel
 
 
@@ -743,6 +855,8 @@ def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False):
             nodelist.insert(0, 'type')
 
         load_df = pd.DataFrame(columns=nodelist)
+        if typecolumn:
+            load_df.loc[0,'type'] = node
         loadsheets[node] = load_df
     return loadsheets
 

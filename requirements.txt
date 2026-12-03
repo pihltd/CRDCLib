@@ -1,5 +1,11 @@
-pyyaml
+yaml
 requests
-bento_meta
+urllib3
 json
+re
+os
+bento_meta
+bento_mdf
 pandas
+logging
+math
