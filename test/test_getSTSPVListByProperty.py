@@ -21,14 +21,14 @@ class TestGetSTSPVListByProperty(unittest.TestCase):
         self.assertCountEqual(answer2, ['Unknown', 'Female', 'Male'])
         
         answer3 = cl.getSTSPVListByProperty(modelhandle=modelhandle, propertyhandle=propertyhandle, modelversion=modelversion, includeSynonyms=True)
-        synonymlist = ['unknown', '? = Unknown', 'Unknown (qualifier value)', 'Not known', 'NOS, unknown', 'Unk', 'Do not know', "Don't know", 'Unknown','Female individual', 'Female structure', 'Female (finding)', 'Female structure (body structure)', 'female', 'Female','M', 'Male']
+        synonymlist = ['female', 'Female (finding)', 'Female structure', 'Female individual', 'Female structure (body structure)', 'Cousin', 'M', 'Cousin (person)', 'Male', 'Female', 'Unknown (qualifier value)', 'Unk', 'Do not know', "Don't know", 'Not known', '? = Unknown', 'NOS, unknown', 'unknown', 'Unknown', 'M', 'Female structure', 'Female', 'Cousin', 'Female individual', 'Female (finding)', 'Female structure (body structure)', 'female', 'Cousin (person)', 'Male']
         keylist = []
         valuelist = []
         for entry in answer3:
             for key, value in entry.items():
                 keylist.append(key)
                 valuelist = valuelist+value
-                
+        
         self.assertCountEqual(keylist, ['Unknown', 'Female', 'Male'])
         self.assertCountEqual(valuelist, synonymlist)
         

@@ -11,8 +11,10 @@ from bento_meta.model import Node, Property, Term, Tag, Edge
 from bento_mdf import MDFWriter
 import pandas as pd
 import logging
-import math
+import time
+from datetime import datetime
 
+#Define a class to emit log files across all threads
 
 
 
@@ -102,7 +104,12 @@ def getCDEInfo(cdeid, version=None, logger:logging = None):
     :type cde_version: String, optional
     :param logger: An instantiated Python logging instance.  Defaults to None.
     :type logger: Python logging
+    :return: If status_code == 200, A Python dictionary containing the keys "cdename", "cdedef", "cdever", "cdetype", "cdedatatype"
     :rtype: Dictionary ('cdename':name of the CDE, 'cdedef': CDE defintion, 'cdever': CDE version, 'cdetype': CDE Type (Enumerated, etc), 'cdedatatype': CDE Data type (Char, etc.))
+    :return: If status_code != 200, a string with error code and message
+    :rtype: string
+    :return: If HTTP error, the requests.HTTPError object
+    :rtype: request.HTTPError
     """
 
     definition = None
@@ -153,12 +160,16 @@ def getCDEInfo(cdeid, version=None, logger:logging = None):
                     cdedatatype = None
             else:
                 cdedatatype = None
+            
+            infodata = {'cdename':cdename, 'cdedef':definition, 'cdever':cdeversion, 'cdetype': cdetype, 'cdedatatype': cdedatatype}
+            if logger is not None:
+                logger.info(f"Returning CDE info: {infodata}")
+            return infodata
     else:
-        cdename = 'caDSR Name Error'
-    if logger is not None:
-        infodata = {'cdename':cdename, 'cdedef':definition, 'cdever':cdeversion, 'cdetype': cdetype, 'cdedatatype': cdedatatype}
-        logger.info(f"Returning CDE info: {infodata}")
-    return infodata
+        if logger is not None:
+            logger.error(f"CDE Query Error Code: {results.status_code}\n{results.content}")
+            return (f"Error Code: {results.status_code}\n{results.content}")
+    
 
 
 
@@ -757,9 +768,12 @@ def mdfAddEdges(mdfmodel, edgelist, logger:logging=None):
             if edge['dst'] in list(mdfmodel.nodes):
                 srcnode = mdfmodel.nodes[edge['src']]
                 dstnode = mdfmodel.nodes[edge['dst']]
+                edgeinfo = {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}
                 if logger is not None:
-                    logger.info(f"Adding Edge: {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}")
-                edgeobj = Edge({'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']})
+                    #logger.info(f"Adding Edge: {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}")
+                    logger.info(f"Adding Edge Handle: {edge['handle']}, Multiplicity: {edge['multiplicity']} Source: {edge['src']} Dest: {edge['dst']} Description: {edge['desc']}")
+                #edgeobj = Edge({'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']})
+                edgeobj = Edge(edgeinfo)
                 mdfmodel.add_edge(edgeobj)
     return mdfmodel
 
@@ -796,13 +810,13 @@ def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict, logger:logging=None):
     tagobj = Tag(tagdict)
     tagtarget.tags[tagobj.key] = tagobj
     if logger is not None:
-        logger.info(f"Tag Target: {tagtarget} Tag Info: {tagdict}")
+        logger.info(f"Tag Target: {objectkey} Tag Info: {tagdict}")
     return mdfmodel
 
 
 
 
-def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False):
+def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False, logger:logging=None):
     """Uses an MDF model to build a complete set of load sheets suitable for use in the Submission Portal.  Returns a dictionary of dataframes with the node as the key.
     NOTE: The foreign key (node.property) field will be added to the loadsheet for the node identified as the src for the edge.
 
@@ -812,6 +826,8 @@ def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False):
     :type reverse: Boolean, default Fase (linking field put in SRC node.  Set to True to put linking field in DST node)
     :param typecolumn: Adds the 'type' column to the loadsheets
     :type typecolumn: Boolean, default False.  Set to True to add type column.
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
     :return: A dictionary with the node names as key and a pandas dataframe version of the loadsheet as the value
     :rtype: Dictionary fo dataframe
     """
@@ -857,12 +873,14 @@ def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False):
         load_df = pd.DataFrame(columns=nodelist)
         if typecolumn:
             load_df.loc[0,'type'] = node
+        if logger is not None:
+            logger.info(f"Creating load sheet for node: {node}")
         loadsheets[node] = load_df
     return loadsheets
 
 
 
-def mdfWriteModelFiles(mdf, sectionlist, writedir, filenamedict=None):
+def mdfWriteModelFiles(mdf, sectionlist, writedir, filenamedict=None, logger:logging=None):
     """
     Writes out an mdf model object to one or more YAML files.  Does some sorting to get the YAML in proper order (Handle/Version/Nodes/Properties)
 
@@ -901,12 +919,14 @@ def mdfWriteModelFiles(mdf, sectionlist, writedir, filenamedict=None):
                         filename = f"{writedir}{mdf.handle}-model-{section.lower()}.yml"
                     printnode = {}
                     printnode[section] = mdfdict.pop(section, None)
+                    logger.info(f"Writing file: {filename}")
                     writeYAML(filename=filename, jsonobj=printnode)
     #Now write out whatever is left.  If Model is only section, it all gets printed
     if filenamedict is not None:
         filename = f"{writedir}{filenamedict['model']}"
     else:
         filename = f"{writedir}{mdf.handle}-model.yml"
+    logger.info(f"Writing file: {filename}")
     writeYAML(filename=filename, jsonobj=mdfdict)
 
 
@@ -956,3 +976,121 @@ def mdfGetTermInfo(mdf, nodename, propname):
         for key, value in propobj.concept.terms.items():
             final.append({key:value.get_attr_dict()})
         return final
+
+
+def buildLogger(appName=None, logPrefix=None, fileHandler=None,loggerName=None, logLevel='debug', gmtime=True, formatString=None, logDir=None, timestampformat=None, qtWidget=None):
+    """ Sets up a logger for writing log files.  Optionally can add a handler for PyQt6 applications
+    :param appName: Application name used in the log line
+    :type appName: String
+    :param logPrefix: Prefix assigned to the file name, defaults to 'crdclib'
+    :type logPrefix: String
+    :param fileHandler: Name for the file handler, used to share access to the logger. Defaults to 'file_handler'
+    :param loggerName: Name for the logger itself.  Also used to access the loger.  Defaults to 'CRDCLIBLOGGER'
+    :type loggerName: String
+    :param loglevel: The level of logging.  Allowed values are 'motset', 'debug', 'info', 'warning', 'error', 'critical'.  Default is 'debug'
+    :type loglevel: String
+    :param gmtime: Use gmtime instead of local time.  Defaults to true.
+    :type gmtime: Boolean
+    :param formatString: Formatter string for logging.  Default is '<14>1 %(asctime)s.%(msecs)03dZ - {app_name} %(process)d - - %(levelname)s: (%(name)s) %(message)s'
+    :type formatString: String
+    :param logDir:  The directory to write the log files.  Defaults to a 'tmp' directory under the current run directory.
+    :type logDir: String
+    :param timestampformat: The format for the timestamp.  Defaults to '%Y-%m-%dT%H%M%S'
+    :type timestampformst: String
+    :param qtWidget: The name of the PyQT6 QPlainTextEdit widget that will recieve the log entires.  Currently doesn't support any other widgets.  Default is None, which disables Qt output.
+    :type qtWidget: String
+    :return: An instantiated logger
+    :rtype: Python logger
+    
+    """
+    
+    loglevels = {
+        'notset': logging.NOTSET,
+        'debug': logging.DEBUG,
+        'info': logging.INFO,
+        'warning': logging.WARNING,
+        'error': logging.ERROR,
+        'critical': logging.CRITICAL
+    }
+    if appName is None:
+        #APP_NAME = 'APP_NAME'
+        appName = 'crdclib'
+    #else:
+    #    APP_NAME = appName
+    if logPrefix is None:
+        #LOG_PREFIX = 'CRDCLIB_LOG_FILE_PREFIX'
+        logPrefix = 'crdclib'
+    #else:
+    #    LOG_PREFIX = logPrefix
+    if fileHandler is None:
+        #FILE_HANDLER = "file-handler"
+        fileHandler = 'file-handler'
+    #else:
+    #    FILE_HANDLER = fileHandler
+    if loggerName is None:
+        loggerName = 'CRDCLIBLOGGER'
+        
+    if timestampformat is None:
+        timestampformat = '%Y-%m-%dT%H%M%S'
+        
+    #app_name = os.environ.get(APP_NAME, '-')
+    
+    
+    logger = logging.getLogger(loggerName)
+    logger.setLevel(loglevels[logLevel])
+    
+    if formatString is None:
+        formatter = logging.Formatter(f'<14>1 %(asctime)s.%(msecs)03dZ - {appName} %(process)d - - %(levelname)s: (%(name)s) %(message)s',"%Y-%m-%dT%H:%M:%S")
+    else:
+        formatter = logging.Formatter(formatString,"%Y-%m-%dT%H:%M:%S")
+    
+    if gmtime:
+        formatter.converter = time.gmtime
+    
+    #File log handler
+    if logDir is None:
+        log_folder = 'tmp'
+    else:
+        log_folder = logDir
+
+    if not os.path.isdir(log_folder):
+        os.makedirs(log_folder, exist_ok=True)
+    #log_file_prefix = os.environ.get(LOG_PREFIX, 'crdclib')
+    timestamp = datetime.now().strftime(timestampformat)
+    #log_file = os.path.join(log_folder, f'{log_file_prefix}-{timestamp}.log')
+    log_file = os.path.join(log_folder, f'{logPrefix}-{timestamp}.log')
+    
+    file_handler = logging.FileHandler(log_file)
+    #file_handler.name = FILE_HANDLER
+    file_handler.name = fileHandler
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+    
+    # Optional Qt logging
+    if qtWidget is not None:
+        from PyQt6.QtWidgets import QPlainTextEdit
+        from PyQt6.QtCore import QObject, pyqtSignal
+        
+        class logSignalEmitter(QObject):
+            theLog = pyqtSignal(str)
+    
+        #Log handler for QTWidget
+        class qtWidgetLogHandler(logging.Handler):
+            def __init__(self, widget:QPlainTextEdit):
+                super().__init__()
+                self.widget = widget
+                self.emitter = logSignalEmitter()
+                self.emitter.theLog.connect(self.widget.appendPlainText)
+            
+            def emit(self, record):
+                msg = self.format(record)
+                self.emitter.theLog.emit(msg)
+                
+        widget_handler = qtWidgetLogHandler(qtWidget)
+        widget_handler.setFormatter(formatter)
+        logger.addHandler(widget_handler)
+    
+    return logger
+    
+    
+   

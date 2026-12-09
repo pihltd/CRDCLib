@@ -16,7 +16,8 @@ class TestMDFWriteModelFiles (unittest.TestCase):
         testfiles = [f"{TESTPATH}/data/TEST_SDM-model.yml", f"{TESTPATH}/data/TEST_SDM-model-properties.yml"]
         mdf = bento_mdf.MDF(*testfiles)
         sections = ['Model']
-        filenamedict = {'model':f"{TESTPATH}/output/staticname.yml"}
+        #filenamedict = {'model':f"{TESTPATH}/output/staticname.yml"}
+        filenamedict = {'model':"staticname.yml"}
         
         cl.mdfWriteModelFiles(mdf=mdf, writedir=f"{TESTPATH}/output/", sectionlist=sections)
         
@@ -30,9 +31,13 @@ class TestMDFWriteModelFiles (unittest.TestCase):
 
         self.assertEqual(newmd5hash, oldmd5hash)
         
+        # This tests the feature to bypass the automatic filename and provide a specific name.
+        
+        print(f"TESTPATH: {TESTPATH}")
+        print(f"Filenamedict: {filenamedict}")
         cl.mdfWriteModelFiles(mdf=mdf, writedir=f"{TESTPATH}/output/", sectionlist=sections, filenamedict=filenamedict)
         
-        with open(filenamedict['model'], 'rb') as s:
+        with open(f"./output/{filenamedict['model']}", 'rb') as s:
             staticdata = s.read()
             newstatichash = hashlib.md5(staticdata).hexdigest()
         
