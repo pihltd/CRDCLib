@@ -248,6 +248,8 @@ def runBentoAPIQuery(url, query, variables=None, logger:logging=None):
         url = urllist[url]
     if logger is not None:
         logger.info(f"Query URL: {url}")
+        if variables is not None:
+            logger.info(f"Query variables: {variables}")
         
     headers = {'accept': 'application/json'}
     try:
@@ -259,6 +261,7 @@ def runBentoAPIQuery(url, query, variables=None, logger:logging=None):
             results = session.post(url=url, headers=headers, json={'query':query}, timeout=180)
         else:
             results = session.post(url=url, headers=headers, json={'query': query, 'variables': variables}, timeout=180)
+            logger.info(f"Raw results: {results}")
     except requests.exceptions.HTTPError as e:
         if logger is not None:
             logger.error(f"HTTPError: {e}")
