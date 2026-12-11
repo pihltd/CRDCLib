@@ -359,7 +359,7 @@ def dhAPICreds(tier, logger:logging=None):
         return {'url': urls[tier], 'token': os.getenv(apikeys[tier])}
     else:
         if logger is not None:
-            logger.error(f"Tier {tier} is not valid")
+            logger.error(f"Tier {tier} is not valid, use one of 'prod", 'stage', 'qa', 'qa2', 'dev', 'dev2')
         return {'url': None, 'token': None}
 
 
@@ -532,7 +532,7 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
 
 
 
-def cleanString(inputstring, leavewhitespace=False):
+def cleanString(inputstring, leavewhitespace=False, logger:logging=None):
     """Removes non-printing characters and whitespaces from strings
     
         :param string inputstring: The string to be processed
@@ -548,6 +548,8 @@ def cleanString(inputstring, leavewhitespace=False):
         outputstring.rstrip()
     else:
         outputstring = re.sub(r"[\W]+", '', inputstring)
+    if logger is not None:
+        logger.info(f"cleanString Input: {inputstring}  Output: {outputstring}")
     return outputstring
 
 
@@ -569,7 +571,7 @@ def mdfAddNodes(mdfmodel, nodelist, logger:logging=None):
 
     for nodename in nodelist:
         if logger is not None:
-            logger.info(f"Adding node {nodename}")
+            logger.info(f"mdfAddNode Adding node {nodename}")
         mdfmodel.add_node(Node({'handle': nodename}))
     return mdfmodel
 
@@ -606,7 +608,7 @@ def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False, logger:logging=No
             if 'iskey' in prop_info:
                 propdict['is_key'] = prop_info['iskey']
             if logger is not None:
-                logger.info(f"Node: {node}\tPropinfo: {propdict}")
+                logger.info(f"mdfAddProperty adding Node: {node}\tPropinfo: {propdict}")
             propobj = Property(propdict)
             nodeobj = mdfmodel.nodes[node]
             mdfmodel.add_prop(nodeobj, propobj)
@@ -633,7 +635,7 @@ def mdfBuildProperty(node, prop_info, logger:logging=None):
     if 'iskey' in prop_info:
         propdict['is_key'] = prop_info['iskey']
     if logger is not None:
-        logger.info(f"Propertyinfo: {propdict}")
+        logger.info(f"mdfBuildProperty Propertyinfo: {propdict}")
     propobj = Property(propdict)
     return propobj
 
@@ -663,7 +665,7 @@ def mdfAddEDP(mdfmodel, nodename, propname, edppdict, logger:logging=None):
             propobj.value_domain = 'value_set'
         mdfmodel.add_edp_term(propobj, termobj)
         if logger is not None:
-            logger.info(f"Node: {nodename} Prop: {propname} EDP: {edppdict}")
+            logger.info(f"mdfAddEDP adding Node: {nodename} Prop: {propname} EDP: {edppdict}")
     return mdfmodel
 
 
@@ -693,7 +695,7 @@ def mdfAddEnums(mdfmodel, nodename, propname, enumlist, logger:logging=None):
             if propobj.value_domain != 'value_set':
                 propobj.value_domain = 'value_set'
             if logger is not None:
-                logger.info(f"Enum list: {enumlist}")
+                logger.info(f"mdfAddEnums adding Enum list: {enumlist}")
             mdfmodel.add_terms(propobj, *enumlist)
     return mdfmodel
 
@@ -719,7 +721,7 @@ def mdfAnnotateTerms(mdfmodel, nodename, propname, termdict, logger:logging=None
         termobj = Term(termdict)
         propobj = mdfmodel.props[(nodename, propname)]
         if logger is not None:
-            logger.info(f"Annotating Node: {nodename}  Prop: {propname}  Terms: {termdict}")
+            logger.info(f"mdfAnnotateTerms Annotating Node: {nodename}  Prop: {propname}  Terms: {termdict}")
         mdfmodel.annotate(propobj, termobj)
     return mdfmodel
 
@@ -747,7 +749,7 @@ def mdfAddTerms(mdfmodel, nodename, propname, termdict, logger:logging=None):
         if propobj.value_domain != 'value_set':
             propobj.value_domain = 'value_set'
         if logger is not None:
-            logger.info(f"Adding Node: {nodename}  Prop: {propname}  Terms: {termdict}")
+            logger.info(f"mdfAddTerms Adding Node: {nodename}  Prop: {propname}  Terms: {termdict}")
         mdfmodel.add_terms(propobj, termobj)
     return mdfmodel
 
@@ -774,7 +776,7 @@ def mdfAddEdges(mdfmodel, edgelist, logger:logging=None):
                 edgeinfo = {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}
                 if logger is not None:
                     #logger.info(f"Adding Edge: {'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']}")
-                    logger.info(f"Adding Edge Handle: {edge['handle']}, Multiplicity: {edge['multiplicity']} Source: {edge['src']} Dest: {edge['dst']} Description: {edge['desc']}")
+                    logger.info(f"mdfAddEdges Adding Edge Handle: {edge['handle']}, Multiplicity: {edge['multiplicity']} Source: {edge['src']} Dest: {edge['dst']} Description: {edge['desc']}")
                 #edgeobj = Edge({'handle':edge['handle'], 'multiplicity':edge['multiplicity'], 'src':srcnode, 'dst':dstnode, 'desc': edge['desc']})
                 edgeobj = Edge(edgeinfo)
                 mdfmodel.add_edge(edgeobj)
@@ -813,7 +815,7 @@ def mdfAddTags(mdfmodel, objecttype, objectkey, tagdict, logger:logging=None):
     tagobj = Tag(tagdict)
     tagtarget.tags[tagobj.key] = tagobj
     if logger is not None:
-        logger.info(f"Tag Target: {objectkey} Tag Info: {tagdict}")
+        logger.info(f"mdfAddTags adding Tag Key: {objectkey} Tag Info: {tagdict}")
     return mdfmodel
 
 
@@ -877,7 +879,7 @@ def mdfBuildLoadSheets(mdf, reverse=False, typecolumn=False, logger:logging=None
         if typecolumn:
             load_df.loc[0,'type'] = node
         if logger is not None:
-            logger.info(f"Creating load sheet for node: {node}")
+            logger.info(f"mdfBuildLoadSheets Creating load sheet for node: {node}")
         loadsheets[node] = load_df
     return loadsheets
 
@@ -922,14 +924,14 @@ def mdfWriteModelFiles(mdf, sectionlist, writedir, filenamedict=None, logger:log
                         filename = f"{writedir}{mdf.handle}-model-{section.lower()}.yml"
                     printnode = {}
                     printnode[section] = mdfdict.pop(section, None)
-                    logger.info(f"Writing file: {filename}")
+                    logger.info(f"mdfWriteModelFiles Writing file: {filename}")
                     writeYAML(filename=filename, jsonobj=printnode)
     #Now write out whatever is left.  If Model is only section, it all gets printed
     if filenamedict is not None:
         filename = f"{writedir}{filenamedict['model']}"
     else:
         filename = f"{writedir}{mdf.handle}-model.yml"
-    logger.info(f"Writing file: {filename}")
+    logger.info(f"mdfWriteModelFiles Writing file: {filename}")
     writeYAML(filename=filename, jsonobj=mdfdict)
 
 
@@ -996,7 +998,7 @@ def buildLogger(appName=None, logPrefix=None, fileHandler=None,loggerName=None, 
     :type gmtime: Boolean
     :param formatString: Formatter string for logging.  Default is '<14>1 %(asctime)s.%(msecs)03dZ - {app_name} %(process)d - - %(levelname)s: (%(name)s) %(message)s'
     :type formatString: String
-    :param logDir:  The directory to write the log files.  Defaults to a 'tmp' directory under the current run directory.
+    :param logDir:  The directory to write the log files.  Defaults to a 'logs' directory under the current run directory.
     :type logDir: String
     :param timestampformat: The format for the timestamp.  Defaults to '%Y-%m-%dT%H%M%S'
     :type timestampformst: String
@@ -1016,27 +1018,19 @@ def buildLogger(appName=None, logPrefix=None, fileHandler=None,loggerName=None, 
         'critical': logging.CRITICAL
     }
     if appName is None:
-        #APP_NAME = 'APP_NAME'
         appName = 'crdclib'
-    #else:
-    #    APP_NAME = appName
+        
     if logPrefix is None:
-        #LOG_PREFIX = 'CRDCLIB_LOG_FILE_PREFIX'
         logPrefix = 'crdclib'
-    #else:
-    #    LOG_PREFIX = logPrefix
+
     if fileHandler is None:
-        #FILE_HANDLER = "file-handler"
         fileHandler = 'file-handler'
-    #else:
-    #    FILE_HANDLER = fileHandler
+
     if loggerName is None:
         loggerName = 'CRDCLIBLOGGER'
         
     if timestampformat is None:
         timestampformat = '%Y-%m-%dT%H%M%S'
-        
-    #app_name = os.environ.get(APP_NAME, '-')
     
     
     logger = logging.getLogger(loggerName)
@@ -1052,19 +1046,16 @@ def buildLogger(appName=None, logPrefix=None, fileHandler=None,loggerName=None, 
     
     #File log handler
     if logDir is None:
-        log_folder = 'tmp'
+        log_folder = 'logs'
     else:
         log_folder = logDir
 
     if not os.path.isdir(log_folder):
         os.makedirs(log_folder, exist_ok=True)
-    #log_file_prefix = os.environ.get(LOG_PREFIX, 'crdclib')
     timestamp = datetime.now().strftime(timestampformat)
-    #log_file = os.path.join(log_folder, f'{log_file_prefix}-{timestamp}.log')
     log_file = os.path.join(log_folder, f'{logPrefix}-{timestamp}.log')
     
     file_handler = logging.FileHandler(log_file)
-    #file_handler.name = FILE_HANDLER
     file_handler.name = fileHandler
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
