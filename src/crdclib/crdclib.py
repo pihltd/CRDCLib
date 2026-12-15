@@ -28,7 +28,6 @@ def readYAML(yamlfile):
     """
 
     with open(yamlfile) as f:
-        #yamljson = yaml.load(f, Loader=yaml.FullLoader)
         yamljson = yaml.safe_load(f)
     return yamljson
 
@@ -75,22 +74,15 @@ def getCDERecord(cde_id, cde_version=None, logger:logging = None):
     else:
         url = "https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api/DataElement/"+str(cde_id)+"?version="+str(cde_version)
     headers = {'accept': 'application/json'}
-    try:
-        retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry)
-        session = requests.Session()
-        session.mount('https://', adapter)
-        results = session.get(url=url, headers=headers, timeout=180)
-    except requests.exceptions.HTTPError as e:
-        return (f"HTTPError:\n{e}")
+    
+    results = runAPIQuery(url=url, headers=headers, logger=logger)
+
     if results.status_code == 200:
         results = json.loads(results.content.decode())
         if logger is not None:
             logger.info(f"CDE Query results: {results}")
         return results
     else:
-        if logger is not None:
-            logger.error(f"CDE Query Error Code: {results.status_code}\n{results.content}")
         return (f"Error Code: {results.status_code}\n{results.content}")
 
 
@@ -121,19 +113,9 @@ def getCDEInfo(cdeid, version=None, logger:logging = None):
         url = "https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api/DataElement/"+str(cdeid)+"?version="+str(version)
     headers = {'accept':'application/json'}
     
-    if logger is not None:
-        logger.info(f"CDE URL: {url}")
-
-    try:
-        retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry)
-        session = requests.Session()
-        session.mount('https://', adapter)
-        results = session.get(url=url, headers=headers, timeout=180)
-    except requests.exceptions.HTTPError as e:
-        if logger is not None:
-            logger.error(f"Requests HTTPError: {e}")
-        print(e)
+    
+    results = runAPIQuery(url=url, headers=headers, logger=logger)
+    
     if results.status_code == 200:
         results = json.loads(results.content.decode())
         if results['DataElement'] is not None:
@@ -166,9 +148,7 @@ def getCDEInfo(cdeid, version=None, logger:logging = None):
                 logger.info(f"Returning CDE info: {infodata}")
             return infodata
     else:
-        if logger is not None:
-            logger.error(f"CDE Query Error Code: {results.status_code}\n{results.content}")
-            return (f"Error Code: {results.status_code}\n{results.content}")
+        return {}
     
 
 
@@ -189,17 +169,9 @@ def getCDEPVList(cdeid, version=None, logger:logging=None):
     else:
         url = "https://cadsrapi.cancer.gov/rad/NCIAPI/1.0/api/DataElement/"+str(cdeid)+"?version="+str(version)
     headers = {'accept':'application/json'}
+    
+    results = runAPIQuery(url=url, headers=headers, logger=logger)
 
-    try:
-        retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry)
-        session = requests.Session()
-        session.mount('https://', adapter)
-        results = session.get(url=url, headers=headers, timeout=180)
-    except requests.exceptions.HTTPError as e:
-        if logger is not None:
-            logger.error(f"HTTPError: {e}")
-        print(e)
     if results.status_code == 200:
         pvlist = []
         results = json.loads(results.content.decode())
@@ -395,56 +367,42 @@ def getSTSCCPVs(id = None, version = None, model = False, logger:logging=None):
         logger.info(f"STSURL: {url}")
     headers = {'accept': 'application/json'}
     final = {}
-    try:
-        retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry)
-        session = requests.Session()
-        session.mount('https://', adapter)
-        result = session.get(url=url, headers=headers, timeout=160)
+    
+    result = runAPIQuery(url=url, headers=headers, logger=logger)
 
-        if result.status_code == 200:
-            # Need to do the parsing here
-            cdejson = result.json()[0]
-            if type(cdejson['CDECode']) is list:
-                if len(cdejson['permissibleValues'][0]) > 0:
-                    for pv in cdejson['permissibleValues'][0]:
-                        final[pv['ncit_concept_code']] = pv['value']
-                else:
-                    final = None
-            elif len(cdejson['permissibleValues']) > 0:
-                for pv in cdejson['permissibleValues']:
+    if result.status_code == 200:
+        # Need to do the parsing here
+        cdejson = result.json()[0]
+        if type(cdejson['CDECode']) is list:
+            if len(cdejson['permissibleValues'][0]) > 0:
+                for pv in cdejson['permissibleValues'][0]:
                     final[pv['ncit_concept_code']] = pv['value']
             else:
                 final = None
-            return final
+        elif len(cdejson['permissibleValues']) > 0:
+            for pv in cdejson['permissibleValues']:
+                final[pv['ncit_concept_code']] = pv['value']
         else:
-            if logger is not None:
-                logger.error(f"Error: {result.status_code}\n{result.content}")
-            return (f"Error: {result.status_code}\n{result.content}")
-    except requests.exceptions.HTTPError as e:
+            final = None
+        return final
+    else:
         if logger is not None:
-            logger.error(f"HTTP Error: {e}")
-        return (f"HTTP Error: {e}")
+            logger.error(f"Error: {result.status_code}\n{result.content}")
+        return (f"Error: {result.status_code}\n{result.content}")
 
 
-
-
-
-def getSTSPVList(cdeid, cdeversion, logger:logging=None):
-    """Uses STS to get a list of permissible values for a CDE ID and version.  NOTE:  STS is only available on the NIH network
-
-    :param cdeid:  The CDE public ID
-    :type id: String
-    :param cdeversion: The version number of the CDE
-    :type modelversion: String
-    :param logger: An instantiated Python logging instance.  Defaults to None.
-    :type logger: Python logging
-    :rtype: List of [permissible value]
+def runAPIQuery(url, headers, logger:logging=None):
+    """ Generic way to run a GET REST API query.  Mostly useful for STS so I don't have to repeat the same code over and over.
+    
+    :param url: The URL to be used for the GET query
+    :type url: URL
+    :param headers: A dicitonary of any header values
+    :type headers: dictionary
+    :param logger: An instantiated python logger.  Defaults to None.
+    :type logger: Logger
+    :returns: An Python requests result
+    :rtype: requests result object
     """
-
-    base_url = "https://sts.cancer.gov/v2/terms/"
-    headers = {'accept': 'application/json'}
-    url =  base_url+f"cde-pvs/{cdeid}/{cdeversion}/pvs"
     if logger is not None:
         logger.info(f"(STSURL: {url}")
 
@@ -456,30 +414,92 @@ def getSTSPVList(cdeid, cdeversion, logger:logging=None):
         result = session.get(url=url, headers=headers, timeout=160)
         
         if result.status_code == 200:
-            pvlist = []
-            cdejson = result.json()[0]
-            # If there is a list of CDE codes in the returned data, the PVs are also in a list
-            if type(cdejson['CDECode']) is list:
-                for entry in cdejson['permissibleValues']:
-                    for pventry in entry:
-                        if len(pventry) > 0:
-                         pvlist.append(pventry['value'])
-            else:
-                # This is the normal approach.  If no PVs, an empty list is returned
-                if len(cdejson['permissibleValues']) > 0:
-                    for pv in cdejson['permissibleValues']:
-                        pvlist.append(pv['value'])
+            return result
         else:
             if logger is not None:
-                logger.error(f"Error: {result.status_code}\n{result.content}")
+                logger.error(f"Query Error: {result.status_code}\n{result.content}")
             return (f"Error: {result.status_code}\n{result.content}")
-
-        return pvlist
     except requests.exceptions.HTTPError as e:
         if logger is not None:
             logger.error(f"HTTP Error: {e}")
         return (f"HTTP Error: {e}")
 
+
+
+def getSTSEDPList(edpdomain, edpid, edpversion, returntype='term', logger:logging=None):
+    """Returns the value list for an EDP.  Can return etiher the term value or the ID.
+    
+    :param edpdomain: The domain for the EDP.  Almost certainly this is 'CRDC'
+    :type edpdomain: String
+    :param edpid: The ID for the EDP
+    :type edpid: String
+    :param edpversion: The version of the EDP
+    :type edpversion: String
+    :param returntype: Returns either the terms or the IDs
+    :type returntype: Must be either 'term' or 'id'.  Defaults to 'term'
+    :param logger: An instantiated python logger.  Defaults to None.
+    :type logger: Logger
+    :return: List of values or empty list if none
+    :rtype: Python list
+    """
+    
+    parsefields = {'term':'value', 'id': 'origin_id'}
+    if returntype in parsefields.keys():
+
+        base_url = "https://sts.cancer.gov/v2/edp/"
+        url = base_url+f"{edpdomain}/{edpid}/{edpversion}/terms?skip=0&limit=0"
+        headers = {'accept': 'application/json'}
+
+        results = runAPIQuery(url=url, headers=headers, logger=logger)
+                
+        if results.status_code == 200:
+            pvlist = []
+            for entry in results.json():
+                pvlist.append(entry[parsefields[returntype]])
+            return pvlist
+        else:
+            return []
+
+    
+
+
+
+def getSTSPVList(cdeid, cdeversion, logger:logging=None):
+    """Uses STS to get a list of permissible values for a CDE ID and version.  NOTE:  STS is only available on the NIH network
+
+    :param cdeid:  The CDE public ID
+    :type id: String
+    :param cdeversion: The version number of the CDE
+    :type cdeversion: String
+    :param logger: An instantiated Python logging instance.  Defaults to None.
+    :type logger: Python logging
+    :rtype: List of [permissible value]
+    """
+        
+    base_url = "https://sts.cancer.gov/v2/terms/"
+    url =  base_url+f"cde-pvs/{cdeid}/{cdeversion}/pvs"
+        
+    headers = {'accept': 'application/json'}
+        
+    result = runAPIQuery(url=url, headers=headers, logger=logger)
+    
+    if result.status_code == 200:
+        pvlist = []
+        cdejson = result.json()[0]
+        # If there is a list of CDE codes in the returned data, the PVs are also in a list
+        if type(cdejson['CDECode']) is list:
+            for entry in cdejson['permissibleValues']:
+                for pventry in entry:
+                    if len(pventry) > 0:
+                        pvlist.append(pventry['value'])
+        else:
+            # This is the normal approach.  If no PVs, an empty list is returned
+            if len(cdejson['permissibleValues']) > 0:
+                for pv in cdejson['permissibleValues']:
+                    pvlist.append(pv['value'])
+        return pvlist
+    else:
+        return []
 
 
 def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, includeSynonyms = False,  logger:logging=None):
@@ -494,7 +514,7 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
     :param includeSynonyms: Optional, set to True to return a list of dictionary [{PV:[list of synonyms]}]
     :param logger: An instantiated Python logging instance.  Defaults to None.
     :type logger: Python logging
-    :rtype: List of permissible values or list of dictionary containinf PVs and synonyms
+    :rtype: List of permissible values or list of dictionary containinf PVs and synonyms.
     """
     
     if modelversion is not None:
@@ -502,34 +522,22 @@ def getSTSPVListByProperty(modelhandle, propertyhandle, modelversion=None, inclu
     else:
         url = f"https://sts.cancer.gov/v2/terms/model-pvs/{modelhandle}/{propertyhandle}?skip=0&limit=0"
     headers =  {'accept': 'application/json'}
-    if logger is not None:
-        logger.info(f"STSURL: {url}")
-    try:
-        retry = Retry(total=5, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
-        adapter = HTTPAdapter(max_retries=retry)
-        session = requests.Session()
-        session.mount('https://', adapter)
-        result = session.get(url=url, headers=headers, timeout=160)
         
-        if result.status_code == 200:
-            pvlist = []
-            pvjson = result.json()[0]
-            for pv in pvjson['permissibleValues']:
-                if includeSynonyms:
-                    pvlist.append({pv['value']:pv['synonyms']})
-                else:
-                    pvlist.append(pv['value'])
+    result = runAPIQuery(url=url, headers=headers, logger=logger)
+    print(result)
+        
+    if result.status_code == 200:
+        pvlist = []
+        pvjson = result.json()[0]
+        for pv in pvjson['permissibleValues']:
+            if includeSynonyms:
+                pvlist.append({pv['value']:pv['synonyms']})
+            else:
+                pvlist.append(pv['value'])
 
-            return pvlist
-        else:
-            if logger is not None:
-                logger.error(f"Error: {result.status_code}\n{result.content}")
-            return(result.json())
-    except requests.exceptions.HTTPError as e:
-        if logger is not None:
-            logger.error(f"HTTPError: {e}")
-        return (f"HTTP Error: {e}")
-
+        return pvlist
+    else:
+        return []
 
 
 def cleanString(inputstring, leavewhitespace=False, logger:logging=None):
@@ -618,6 +626,7 @@ def mdfAddProperty(mdfmodel, node_prop_dict, add_node = False, logger:logging=No
 
 def mdfBuildProperty(node, prop_info, logger:logging=None):
     '''Builds and returns an MDF Property Object
+    
         :param node_prop_dict: A dictionary with an individual node name as key and a list of dictionaries containing property information {nodename:[{propery_description}]}
         :type node_prop_dict: Dictionary
         :param property_info: A dicionary {prop:property_name, isreq: Yes or No indictating if property is required, iskey: Yes or No indicating if property is key for the node,  'val': The property data type or 'value_set' if Enums are to be added, 'desc': Property description}
@@ -985,6 +994,7 @@ def mdfGetTermInfo(mdf, nodename, propname):
 
 def buildLogger(appName=None, logPrefix=None, fileHandler=None,loggerName=None, logLevel='debug', gmtime=True, formatString=None, logDir=None, timestampformat=None, qtWidget=None):
     """ Sets up a logger for writing log files.  Optionally can add a handler for PyQt6 applications
+    
     :param appName: Application name used in the log line
     :type appName: String
     :param logPrefix: Prefix assigned to the file name, defaults to 'crdclib'
