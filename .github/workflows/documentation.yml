@@ -22,6 +22,7 @@ jobs:
         run: |
           touch .nojekyll
           git init -b gh-pages
+          git switch gh-pages
           git config user.name "Github Actions"
           git config user.email "actions@github.com"
           git add .
