@@ -20,7 +20,6 @@ jobs:
         run: python -m sphinx -b html docs/source docs/build/html
       - name: Publish to gh-pages branch
         run: |
-          cd build
           touch .nojekyll
           git init -b gh-pages
           git config user.name "Github Actions"
