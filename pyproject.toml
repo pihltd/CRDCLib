@@ -25,3 +25,6 @@ classifiers=[
 [project.urls]
 Homepage = "https://github.com/pihltd/CRDCLib"
 Issues = "https://github.com/pihltd/CRDCLib/issues"
+
+[project.optional.dependencies]
+docs = ["sphinx", "rtd"]
