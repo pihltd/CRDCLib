@@ -26,5 +26,5 @@ classifiers=[
 Homepage = "https://github.com/pihltd/CRDCLib"
 Issues = "https://github.com/pihltd/CRDCLib/issues"
 
-[project.optional.dependencies]
+[project.optional-dependencies]
 docs = ["sphinx", "sphinx-rtd-theme"]
