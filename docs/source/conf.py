@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.abspath('../..'))
 project = 'CRDCLib'
 copyright = '2025, Todd Pihl'
 author = 'Todd Pihl'
-release = '0.0.7'
+release = '0.0.24'
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
