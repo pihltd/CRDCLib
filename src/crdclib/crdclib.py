@@ -233,7 +233,8 @@ def runBentoAPIQuery(url, query, variables=None, logger:logging=None):
             results = session.post(url=url, headers=headers, json={'query':query}, timeout=180)
         else:
             results = session.post(url=url, headers=headers, json={'query': query, 'variables': variables}, timeout=180)
-            logger.info(f"Raw results: {results}")
+            if logger is not None:
+                logger.info(f"Raw results: {results}")
     except requests.exceptions.HTTPError as e:
         if logger is not None:
             logger.error(f"HTTPError: {e}")
@@ -940,7 +941,8 @@ def mdfWriteModelFiles(mdf, sectionlist, writedir, filenamedict=None, logger:log
         filename = f"{writedir}{filenamedict['model']}"
     else:
         filename = f"{writedir}{mdf.handle}-model.yml"
-    logger.info(f"mdfWriteModelFiles Writing file: {filename}")
+    if logger is not None:
+        logger.info(f"mdfWriteModelFiles Writing file: {filename}")
     writeYAML(filename=filename, jsonobj=mdfdict)
 
 
